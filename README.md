@@ -80,7 +80,7 @@ git checkout v2.3.2
 cd ..
 
 # 2) 克隆本项目并安装为 Isaac Lab 扩展
-git clone https://github.com/<your-account>/t800pro-locomotion.git
+git clone https://github.com/flichote/T800Pro-locomotion.git
 cd t800pro-locomotion
 # 激活 Isaac Lab 环境后（例如 conda activate env_isaaclab）：
 pip install -e source/t800pro_locomotion
