@@ -388,7 +388,7 @@ class T800ProVelocityRoughEnvCfg(ManagerBasedRLEnvCfg):
     curriculum: CurriculumCfg = CurriculumCfg()
 
     def __post_init__(self):
-        self.decimation = 4  # 200 Hz policy (dt = 0.005 * 4)
+        self.decimation = 4  # 50 Hz policy (dt = 0.005 * 4 = 0.02 s)
         self.episode_length_s = 20.0
         self.sim.dt = 0.005
         self.sim.render_interval = self.decimation
