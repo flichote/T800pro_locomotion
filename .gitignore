@@ -1,0 +1,23 @@
+# Official robot assets (fetched via scripts/fetch_assets.py)
+/assets/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+
+# Isaac Lab / training outputs
+/logs/
+/videos/
+/wandb/
+*.pt
+*.onnx
+*.mnn
+*.pth
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/

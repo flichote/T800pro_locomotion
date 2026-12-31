@@ -1,0 +1,20 @@
+[package]
+
+version = "0.1.0"
+category = "isaaclab"
+readme = "README.md"
+title = "T800Pro Locomotion"
+author = "T800Pro Locomotion Contributors"
+maintainer = "T800Pro Locomotion Contributors"
+description = "Isaac Lab velocity locomotion training environments for the ENGINEAI T800 Pro humanoid"
+repository = "https://github.com/engineai-robotics/engineai_robotics_description"
+keywords = ["isaaclab", "locomotion", "humanoid", "t800pro", "reinforcement-learning"]
+
+[dependencies]
+"isaaclab" = {}
+"isaaclab_assets" = {}
+"isaaclab_rl" = {}
+"isaaclab_tasks" = {}
+
+[[python.module]]
+name = "t800pro_locomotion"
