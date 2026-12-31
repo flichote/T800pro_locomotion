@@ -9,6 +9,7 @@ import isaaclab.sim as sim_utils
 from isaaclab.managers import SceneEntityCfg, TerminationTermCfg as DoneTerm
 from isaaclab.utils import configclass
 
+from t800pro_locomotion.assets import vram_profile as vram
 from t800pro_locomotion.tasks.locomotion.velocity import mdp
 from .rough_env_cfg import T800ProRoughEnvCfg
 
@@ -67,7 +68,7 @@ class T800ProFlatEnvCfg_PLAY(T800ProFlatEnvCfg):
 
     def __post_init__(self):
         super().__post_init__()
-        self.scene.num_envs = 50
+        self.scene.num_envs = vram.NUM_ENVS_PLAY
         self.scene.env_spacing = 2.5
         self.episode_length_s = 40.0
         self.observations.policy.enable_corruption = False

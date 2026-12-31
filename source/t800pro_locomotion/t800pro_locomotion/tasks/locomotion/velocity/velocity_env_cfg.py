@@ -31,6 +31,7 @@ from isaaclab.utils.assets import ISAACLAB_NUCLEUS_DIR
 from isaaclab.utils.noise import AdditiveUniformNoiseCfg as Unoise
 from isaaclab.terrains.config.rough import ROUGH_TERRAINS_CFG  # isort: skip
 
+from t800pro_locomotion.assets import vram_profile as vram
 from t800pro_locomotion.assets.joint_spec import (
     T800PRO_ACTION_SCALE,
     T800PRO_25DOF_JOINT_NAMES,
@@ -54,8 +55,11 @@ class T800ProSceneCfg(InteractiveSceneCfg):
     terrain = TerrainImporterCfg(
         prim_path="/World/ground",
         terrain_type="generator",
-        terrain_generator=ROUGH_TERRAINS_CFG,
-        max_init_terrain_level=5,
+        terrain_generator=ROUGH_TERRAINS_CFG.replace(
+            num_rows=vram.TERRAIN_NUM_ROWS,
+            num_cols=vram.TERRAIN_NUM_COLS,
+        ),
+        max_init_terrain_level=vram.TERRAIN_MAX_INIT_TERRAIN_LEVEL,
         collision_group=-1,
         physics_material=sim_utils.RigidBodyMaterialCfg(
             friction_combine_mode="multiply",
@@ -80,7 +84,10 @@ class T800ProSceneCfg(InteractiveSceneCfg):
         prim_path="{ENV_REGEX_NS}/Robot/" + T800PRO_BASE_BODY,
         offset=RayCasterCfg.OffsetCfg(pos=(0.0, 0.0, 20.0)),
         ray_alignment="yaw",
-        pattern_cfg=patterns.GridPatternCfg(resolution=0.1, size=[1.6, 1.0]),
+        pattern_cfg=patterns.GridPatternCfg(
+            resolution=vram.HEIGHT_SCANNER_RESOLUTION,
+            size=list(vram.HEIGHT_SCANNER_SIZE),
+        ),
         debug_vis=False,
         mesh_prim_paths=["/World/ground"],
     )
@@ -371,7 +378,7 @@ class CurriculumCfg:
 class T800ProVelocityRoughEnvCfg(ManagerBasedRLEnvCfg):
     """Base rough-terrain velocity locomotion environment for the T800 Pro."""
 
-    scene: T800ProSceneCfg = T800ProSceneCfg(num_envs=4096, env_spacing=2.5)
+    scene: T800ProSceneCfg = T800ProSceneCfg(num_envs=vram.NUM_ENVS_TRAIN, env_spacing=2.5)
     observations: ObservationsCfg = ObservationsCfg()
     actions: ActionsCfg = ActionsCfg()
     commands: CommandsCfg = CommandsCfg()
@@ -386,7 +393,9 @@ class T800ProVelocityRoughEnvCfg(ManagerBasedRLEnvCfg):
         self.sim.dt = 0.005
         self.sim.render_interval = self.decimation
         self.sim.physics_material = self.scene.terrain.physics_material
-        self.sim.physx.gpu_max_rigid_patch_count = 10 * 2**15
+        # Cap PhysX GPU/pinned-host buffers for 16 GB VRAM (see vram_profile).
+        for field, value in vram.PHYSX_GPU_BUFFERS.items():
+            setattr(self.sim.physx, field, value)
 
         if self.scene.height_scanner is not None:
             self.scene.height_scanner.update_period = self.decimation * self.sim.dt

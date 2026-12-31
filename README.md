@@ -50,6 +50,7 @@ t800pro-locomotion/
 │   └── t800pro_locomotion/
 │       ├── assets/
 │       │   ├── joint_spec.py           # 纯 Python 关节/镜像/动作缩放/PD 常量
+│       │   ├── vram_profile.py         # 16 GB 显存资源预设（环境数/PhysX/地形/PPO）
 │       │   └── t800pro.py              # ArticulationCfg（25DOF / 43DOF）
 │       └── tasks/locomotion/velocity/
 │           ├── __init__.py             # Gym 任务注册
@@ -68,7 +69,7 @@ t800pro-locomotion/
 
 ## 3. 环境安装
 
-要求：Ubuntu 22.04 / Python 3.11 / NVIDIA GPU（建议 ≥ 24 GB 显存）、CUDA 兼容的 PyTorch。
+要求：Ubuntu 22.04 / Python 3.11 / NVIDIA GPU。**默认配置已针对 RTX 4090 Laptop（16 GB 显存）调优**，无需额外改参数；24 GB 及以上显卡可适当提高并行环境数（见第 4 节）。
 
 ```bash
 # 1) 安装 Isaac Lab v2.3.2（详见官方安装指南）
@@ -104,24 +105,24 @@ pytest -q
 # 查看已注册任务
 python <IsaacLab>/scripts/environments/list_envs.py | grep T800Pro
 
-# 平地速度跟踪训练（推荐起步，4096 个并行环境）
+# 平地速度跟踪训练（16 GB 默认：1024 个并行环境，务必使用 --headless 省显存）
 python scripts/train.py \
   --task Isaac-Velocity-Flat-T800Pro-v0 \
-  --num_envs 4096 --headless --max_iterations 3000
+  --headless --max_iterations 3000
 
 # 崎岖地形 + 地形课程训练（课程从平地 checkpoint 续训效果更好）
 python scripts/train.py \
   --task Isaac-Velocity-Rough-T800Pro-v0 \
-  --num_envs 4096 --headless \
+  --headless \
   --resume --load_run <flat_run_dir> --checkpoint model_3000.pt
 
-# 评估并导出策略（policy.pt 与 policy.onnx 位于日志目录的 exported/）
+# 评估并导出策略（policy.pt 与 policy.onnx 位于日志目录的 exported/，默认 16 个环境）
 python scripts/play.py \
   --task Isaac-Velocity-Flat-T800Pro-Play-v0 \
-  --num_envs 50 --headless \
+  --headless \
   --load_run <run_dir> --checkpoint model_3000.pt
 
-# 可视化回放 / 录制视频（去掉 --headless）
+# 可视化回放 / 录制视频（去掉 --headless，可用 --num_envs 1 进一步省显存）
 python scripts/play.py --task Isaac-Velocity-Flat-T800Pro-Play-v0 --num_envs 1 --video
 ```
 
@@ -130,6 +131,26 @@ python scripts/play.py --task Isaac-Velocity-Flat-T800Pro-Play-v0 --num_envs 1 -
 ```bash
 tensorboard --logdir logs/rsl_rl
 ```
+
+### 16 GB 显存调优说明（RTX 4090 Laptop）
+
+所有显存相关参数集中在 `assets/vram_profile.py`（纯 Python，可离线校验），默认取值如下：
+
+| 项目 | 原 24 GB 配置 | 16 GB 默认 | 说明 |
+| --- | --- | --- | --- |
+| 并行训练环境 | 4096 | **1024** | 关节状态、接触传感器、观测与 PPO 样本缓存均线性下降；最大显存项 |
+| 评估环境 | 50 | **16** | 评估/导出阶段留出余量 |
+| 崎岖地形子块 | 10×20 = 200 | **6×8 = 48** | 保留 6 级课程，地形网格显存约降 76% |
+| 高度扫描射线 | 0.1 m → 16×10 = 160 | **0.2 m → 8×5 = 40** | 射线缓冲和观测维度同步降 75% |
+| PhysX GPU 缓冲 | 默认最大 `2**25` 聚合对 | **逐项封顶 ≤ `2**21`** | 避免 PhysX 预申请数 GB 锁页/GPU 内存 |
+| PPO 网络隐层 | `[512, 256, 128]` | **`[256, 128, 64]`** | rollout 24 步 × 1024 环境，训练更轻量 |
+| 策略观测维度 | 87（平地）/ 247（崎岖） | **87（平地）/ 127（崎岖）** | 崎岖地形含 40 维高度扫描 |
+
+显存调整建议：
+
+- **首次运行报 OOM**：依次尝试 `--num_envs 768`、`512`，并保持 `--headless`；笔记本上建议关闭浏览器/其他 GPU 程序。
+- **训练稳定后想提速**：显存允许时试 `--num_envs 2048`；若 PhysX 报 `buffer overflow`，说明 `PHYSX_GPU_BUFFERS` 偏小，可按比例调大 `gpu_max_rigid_patch_count` / `gpu_found_lost_aggregate_pairs_capacity`。
+- **24 GB 及以上显卡**：把 `vram_profile.py` 中 `NUM_ENVS_TRAIN` 改回 4096、`HEIGHT_SCANNER_RESOLUTION` 改回 0.1、`ACTOR_HIDDEN_DIMS` 改回 `[512, 256, 128]` 即可恢复大规模训练。
 
 ### 已注册任务
 
@@ -149,7 +170,7 @@ tensorboard --logdir logs/rsl_rl
 - **动作维度：25**（关节位置增量，单位 rad；经 `scale` 缩放后叠加到官方站立默认关节角）
   - 顺序固定为 `T800PRO_25DOF_JOINT_NAMES`，与官方 URDF 一致：`J00_HIP_PITCH_L ... J17_ELBOW_YAW_L, J27_SHOULDER_PITCH_R ... J31_ELBOW_YAW_R, J41_HEAD_PITCH, J42_HEAD_YAW`。
   - 动作缩放：髋俯仰/膝/踝俯仰 0.5；髋滚转/偏航、踝滚转、躯干、肩俯仰/滚转、肘俯仰 0.2；肩偏航、肘偏航、头部 0.05。
-- **策略观测：87 维（平地）** = 基座线速度(3) + 角速度(3) + 重力投影(3) + 速度命令(3) + 关节位置相对量(25) + 关节速度(25) + 上一步动作(25)；崎岖地形额外拼接 2D 高度扫描图。
+- **策略观测：87 维（平地）/ 127 维（崎岖）** = 基座线速度(3) + 角速度(3) + 重力投影(3) + 速度命令(3) + 关节位置相对量(25) + 关节速度(25) + 上一步动作(25)；崎岖地形额外拼接 8×5 = 40 维 2D 高度扫描图（0.2 m 分辨率，16 GB 预设）。
 - **Critic 观测**：与策略同结构但无噪声，构成非对称 Actor-Critic。
 - **控制频率**：仿真步长 0.005 s，`decimation = 4` → 策略频率 200 Hz。
 
@@ -186,7 +207,7 @@ tensorboard --logdir logs/rsl_rl
 - **`T800 Pro USD asset not found`**：先执行 `python scripts/fetch_assets.py --variant 25dof`。
 - **`USD` 关节名与 URDF 不一致**：运行 Isaac Lab 内的关节列表检查（`import_packages` 后打印 `robot.joint_names`），并在 `joint_spec.py` 中同步名称。
 - **训练初期立刻跌倒**：确认 `init_state.pos=(0,0,1.02)` 与站立姿态合理；可适当降低初始命令范围或增大 `feet_air_time` 权重。
-- **显存不足**：将 `--num_envs` 降到 1024~2048，或减小 `height_scanner` 网格尺寸。
+- **显存不足**：默认已按 16 GB 调优；仍 OOM 时将 `--num_envs` 降到 768 或 512，并确认使用 `--headless`。详见第 4 节的显存调优表。
 
 ---
 

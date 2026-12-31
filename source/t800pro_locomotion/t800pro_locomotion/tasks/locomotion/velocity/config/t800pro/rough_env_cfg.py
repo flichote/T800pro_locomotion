@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from isaaclab.utils import configclass
 
+from t800pro_locomotion.assets import vram_profile as vram
 from t800pro_locomotion.assets.t800pro import T800PRO_25DOF_CFG
 from t800pro_locomotion.tasks.locomotion.velocity.velocity_env_cfg import T800ProVelocityRoughEnvCfg
 
@@ -26,13 +27,13 @@ class T800ProRoughEnvCfg_PLAY(T800ProRoughEnvCfg):
 
     def __post_init__(self):
         super().__post_init__()
-        self.scene.num_envs = 50
+        self.scene.num_envs = vram.NUM_ENVS_PLAY
         self.scene.env_spacing = 2.5
         self.episode_length_s = 40.0
         self.scene.terrain.max_init_terrain_level = None
         if self.scene.terrain.terrain_generator is not None:
-            self.scene.terrain.terrain_generator.num_rows = 5
-            self.scene.terrain.terrain_generator.num_cols = 5
+            self.scene.terrain.terrain_generator.num_rows = vram.TERRAIN_PLAY_NUM_ROWS
+            self.scene.terrain.terrain_generator.num_cols = vram.TERRAIN_PLAY_NUM_COLS
             self.scene.terrain.terrain_generator.curriculum = False
 
         self.observations.policy.enable_corruption = False

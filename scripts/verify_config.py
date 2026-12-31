@@ -20,6 +20,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "source" / "t800pro_locomotion"))
 
 from t800pro_locomotion.assets import joint_spec as spec  # noqa: E402
+from t800pro_locomotion.assets import vram_profile as vram  # noqa: E402
 
 
 def urdf_revolute_joints(urdf_path: Path) -> list[str]:
@@ -64,6 +65,20 @@ def check_spec(urdf_check: bool = True) -> int:
         if abs(q_l - sign * q_r) > 1e-6:
             errors.append(f"default pose not symmetric: {left}={q_l}, {right}={q_r}, sign={sign}")
 
+    # 16 GB VRAM profile sanity checks.
+    if vram.NUM_ENVS_TRAIN > 2048 or vram.NUM_ENVS_PLAY > 32:
+        errors.append("vram_profile: environment counts exceed the 16 GB budget")
+    if vram.TERRAIN_MAX_INIT_TERRAIN_LEVEL >= vram.TERRAIN_NUM_ROWS:
+        errors.append("vram_profile: max_init_terrain_level must be < terrain num_rows")
+    if vram.TERRAIN_NUM_ROWS * vram.TERRAIN_NUM_COLS > 64:
+        errors.append("vram_profile: too many rough terrain sub-cells for 16 GB")
+    if vram.HEIGHT_SCAN_DIMS[0] * vram.HEIGHT_SCAN_DIMS[1] > 64:
+        errors.append("vram_profile: too many height scan rays for 16 GB")
+    if any(vram.PHYSX_GPU_BUFFERS[key] > 2**21 for key in vram.PHYSX_GPU_PAIR_BUFFERS):
+        errors.append("vram_profile: PhysX pair/contact buffers exceed the 16 GB budget")
+    if any(value > 2**24 for value in vram.PHYSX_GPU_BUFFERS.values()):
+        errors.append("vram_profile: PhysX byte buffers exceed the 16 GB budget")
+
     # Optional URDF cross-check against official model description.
     if urdf_check:
         for label, expected, urdf_path in (
@@ -98,7 +113,13 @@ def check_spec(urdf_check: bool = True) -> int:
         f"[PASS] spec OK | 25DOF={len(spec.T800PRO_25DOF_JOINT_NAMES)} "
         f"43DOF={len(spec.T800PRO_43DOF_JOINT_NAMES)} "
         f"action_dims={len(spec.T800PRO_25DOF_JOINT_NAMES)} "
-        f"policy_obs_dims={3 + 3 + 3 + 3 + 25 + 25 + 25}"
+        f"policy_obs_dims(flat/rough)={vram.POLICY_OBS_DIMS_FLAT}/{vram.POLICY_OBS_DIMS_ROUGH}"
+    )
+    print(
+        f"[PASS] 16GB profile OK | train_envs={vram.NUM_ENVS_TRAIN} play_envs={vram.NUM_ENVS_PLAY} "
+        f"terrain={vram.TERRAIN_NUM_ROWS}x{vram.TERRAIN_NUM_COLS} "
+        f"height_scan={vram.HEIGHT_SCAN_DIMS[0]}x{vram.HEIGHT_SCAN_DIMS[1]} "
+        f"ppo_hidden={vram.ACTOR_HIDDEN_DIMS}"
     )
     return 0
 

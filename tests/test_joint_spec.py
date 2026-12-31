@@ -16,6 +16,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "source" / "t800pro_locomotion"))
 
 from t800pro_locomotion.assets import joint_spec as spec  # noqa: E402
+from t800pro_locomotion.assets import vram_profile as vram  # noqa: E402
 
 
 def test_joint_counts_and_uniqueness():
@@ -48,6 +49,21 @@ def test_mirror_pairs_and_default_pose():
 
 def test_default_pose_covers_all_joints():
     assert set(spec.T800PRO_43DOF_JOINT_NAMES).issubset(spec.T800PRO_DEFAULT_JOINT_POS)
+
+
+def test_vram_profile_fits_16gb_budget():
+    assert 512 <= vram.NUM_ENVS_TRAIN <= 2048
+    assert vram.NUM_ENVS_PLAY <= 32
+    assert vram.TERRAIN_MAX_INIT_TERRAIN_LEVEL < vram.TERRAIN_NUM_ROWS
+    assert vram.TERRAIN_NUM_ROWS * vram.TERRAIN_NUM_COLS <= 64
+    assert vram.TERRAIN_PLAY_NUM_ROWS * vram.TERRAIN_PLAY_NUM_COLS <= 9
+    assert vram.HEIGHT_SCAN_DIMS[0] * vram.HEIGHT_SCAN_DIMS[1] <= 64
+    assert vram.POLICY_OBS_DIMS_FLAT == 87
+    assert vram.POLICY_OBS_DIMS_ROUGH == 87 + vram.HEIGHT_SCAN_DIMS[0] * vram.HEIGHT_SCAN_DIMS[1]
+    assert all(vram.PHYSX_GPU_BUFFERS[key] <= 2**21 for key in vram.PHYSX_GPU_PAIR_BUFFERS)
+    assert all(value <= 2**24 for value in vram.PHYSX_GPU_BUFFERS.values())
+    assert max(vram.ACTOR_HIDDEN_DIMS) <= 256
+    assert max(vram.CRITIC_HIDDEN_DIMS) <= 256
 
 
 @pytest.mark.skipif(not spec.URDF_25DOF_PATH.is_file(), reason="official URDF not fetched yet")
