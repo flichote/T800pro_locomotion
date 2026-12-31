@@ -1,6 +1,8 @@
 # T800 Pro Locomotion — Isaac Lab 强化学习训练项目
 
-基于 [NVIDIA Isaac Lab](https://github.com/isaac-sim/IsaacLab)（`v2.3.2` / Isaac Sim 5.0）实现 **众擎（ENGINEAI）T800 Pro** 人形机器人的速度跟踪 locomotion 强化学习训练环境。模型、关节命名、电机限位与 PD 参数均对齐众擎官方开源仓库，开箱即用，支持平地与崎岖地形训练、RSL-RL PPO 训练、策略评估以及 TorchScript / ONNX 导出。
+本项目基于 [NVIDIA Isaac Lab](https://github.com/isaac-sim/IsaacLab)（`v2.3.2` 的 API）搭建 **众擎（ENGINEAI）T800 Pro** 的速度跟踪 locomotion 训练配置，包含平地/崎岖地形环境、RSL-RL PPO 参数、资产拉取与评估/导出脚本。
+
+关节名称与顺序、关节限位取自众擎官方 URDF 并已离线比对；PD 增益、奖励权重和站立姿态参考 `engineai_rl_lab` 的 **T800** 配置，属于起步参考值，并非 T800 Pro 官方实测调校参数。**本项目尚未在 Isaac Sim / GPU 上实际运行训练或做过 Sim2Sim、真机验证**，16 GB 显存预设也是按缓冲与张量规模做的保守估算（详见第 9 节真实状态）。
 
 > **安全提示**：T800 Pro 为约 85.3 kg、腿部峰值扭矩 450 N·m 的全尺寸人形机器人。仿真训练得到的策略**不可直接上真机**，必须经过 Sim2Sim 验证、限幅/急停保护与逐级真机调试。
 
@@ -13,9 +15,9 @@
 | [NVIDIA Isaac Lab](https://github.com/isaac-sim/IsaacLab)（BSD-3-Clause） | `manager_based/locomotion/velocity` 任务框架、RSL-RL 训练与导出流程 |
 | [ENGINEAI 机器人描述仓库](https://github.com/engineai-robotics/engineai_robotics_description) | T800 Pro 官方 URDF / USD / mesh（`t800pro/t800pro_25dof`、`t800pro/t800pro_43dof`） |
 | [ENGINEAI RL Lab](https://github.com/engineai-robotics/engineai_rl_lab) | T800 关节电机参数、PD 增益、奖励权重与站立姿态参考 |
-| [众擎 T800 官方规格文档](https://www.engineai.com.cn/open/docs/t800/05/02?entry=docs) | 自由度、速度、坡度与扭矩等硬件包络 |
+| [众擎 T800 官方规格文档](https://www.engineai.com.cn/open/docs/t800/05/02?entry=docs) | T800 自由度、速度、扭矩等公开硬件包络（T800 Pro 的具体数值以官方 URDF 与实机铭牌为准） |
 
-### T800 Pro 关键硬件参数
+### 参考硬件参数（来自公开资料，非本项目实测）
 
 | 参数 | 数值 |
 | --- | --- |
@@ -63,25 +65,25 @@ t800pro-locomotion/
 └── tests/test_joint_spec.py            # 无 Isaac Sim 依赖的单元测试
 ```
 
-> 官方资产（约 80 MB+）不入库，通过 `scripts/fetch_assets.py` 下载至 `assets/t800pro/`，已在 `.gitignore` 中排除。
+> 官方资产不入库，通过 `scripts/fetch_assets.py` 下载至 `assets/t800pro/`（已写入 `.gitignore`）。25DOF 含官方 USD 与 mesh 约 350 MB，需要联网和足够磁盘空间。
 
 ---
 
 ## 3. 环境安装
 
-要求：Ubuntu 22.04 / Python 3.11 / NVIDIA GPU。**默认配置已针对 RTX 4090 Laptop（16 GB 显存）调优**，无需额外改参数；24 GB 及以上显卡可适当提高并行环境数（见第 4 节）。
+要求：按 Isaac Lab v2.3.2 的官方安装条件准备 Ubuntu / Python / CUDA 环境，并安装 Isaac Sim、`rsl-rl-lib`。**默认配置按 RTX 4090 Laptop（16 GB 显存）做了保守收敛**，但该显存设置未在实际硬件上实测，首次运行可能需要按第 4 节的 OOM 建议下调 `--num_envs`；24 GB 及以上显卡可提高并行环境数。
 
 ```bash
 # 1) 安装 Isaac Lab v2.3.2（详见官方安装指南）
 git clone https://github.com/isaac-sim/IsaacLab.git
 cd IsaacLab
 git checkout v2.3.2
-./isaaclab.sh --install        # 会自动安装 Isaac Sim 5.0 与 rsl-rl-lib
+./isaaclab.sh --install        # 按官方脚本安装 Isaac Sim 及依赖（含 rsl-rl-lib，详见官方安装指南）
 cd ..
 
 # 2) 克隆本项目并安装为 Isaac Lab 扩展
 git clone https://github.com/flichote/T800pro_locomotion.git
-cd t800pro-locomotion
+cd T800pro_locomotion
 # 激活 Isaac Lab 环境后（例如 conda activate env_isaaclab）：
 pip install -e source/t800pro_locomotion
 
@@ -152,6 +154,8 @@ tensorboard --logdir logs/rsl_rl
 - **训练稳定后想提速**：显存允许时试 `--num_envs 2048`；若 PhysX 报 `buffer overflow`，说明 `PHYSX_GPU_BUFFERS` 偏小，可按比例调大 `gpu_max_rigid_patch_count` / `gpu_found_lost_aggregate_pairs_capacity`。
 - **24 GB 及以上显卡**：把 `vram_profile.py` 中 `NUM_ENVS_TRAIN` 改回 4096、`HEIGHT_SCANNER_RESOLUTION` 改回 0.1、`ACTOR_HIDDEN_DIMS` 改回 `[512, 256, 128]` 即可恢复大规模训练。
 
+> 表中的显存降幅按环境数、网格和射线数量等比例推算，**不是实测显存占用**；实际峰值受 Isaac Sim 版本、渲染开关和驱动影响。
+
 ### 已注册任务
 
 | Task ID | 场景 | 用途 |
@@ -176,10 +180,12 @@ tensorboard --logdir logs/rsl_rl
 
 ### 执行器与域随机化
 
-- 使用 `ImplicitActuatorCfg`，刚度/阻尼/电枢/摩擦参数参考 ENGINEAI 原生 SDK 的 T800 运控配置（如髋俯仰/膝 `Kp=180, Kd=5`，踝 `Kp=40, Kd=0.3`）。
+- 使用 `ImplicitActuatorCfg`，刚度/阻尼/电枢/摩擦参数参考 ENGINEAI 原生 SDK 的 **T800**（非 T800 Pro 专用）运控配置（如髋俯仰/膝 `Kp=180, Kd=5`，踝 `Kp=40, Kd=0.3`）；上机前须按实机辨识结果重新校核。
 - 域随机化：地面静/动摩擦、躯干附加质量（−3~+5 kg）、质心偏移、观测噪声、随机推力、随机初始姿态与偏航角。
 
 ### 奖励项
+
+以下权重为参考 `engineai_rl_lab` 与 Isaac Lab G1 模板设定的**起步值**，未经本项目的训练收敛验证，需按实际曲线调整。
 
 | 类别 | 奖励项 | 说明 |
 | --- | --- | --- |
@@ -196,7 +202,7 @@ tensorboard --logdir logs/rsl_rl
 
 ## 6. Sim2Real 部署说明
 
-1. **Sim2Sim 验证**：先用 [ENGINEAI Native SDK](https://github.com/engineai-robotics/engineai_robotics_native_sdk) 的 MuJoCo 环境加载导出的 `policy.pt` / `policy.onnx`，验证步态稳定性与命令响应；T800 Pro 25DOF 模型的关节顺序与真机 25DOF 控制接口一致。
+1. **Sim2Sim 验证**：先用 [ENGINEAI Native SDK](https://github.com/engineai-robotics/engineai_robotics_native_sdk) 的 MuJoCo 环境加载导出的 `policy.pt` / `policy.onnx`，验证步态稳定性与命令响应。本项目的 25DOF 关节顺序按官方 URDF 固定，但**部署前仍需用真机 SDK 核对关节映射、旋转符号与角度单位**。
 2. **真机部署**：将 ONNX 转为板端推理格式（如 MNN，参考 `engineai_rl_lab` 的导出流程），在 Jetson AGX Orin / NeZha 上以 200 Hz 运行；严格保留动作限幅、关节限位、看门狗与硬件急停。
 3. **落地调参**：若出现打滑/前倾，优先检查 USD 足底碰撞体与摩擦系数、质心位置与 PD 增益；再逐步增加 `add_base_mass` / `base_com` / 摩擦随机化范围。
 
@@ -211,6 +217,25 @@ tensorboard --logdir logs/rsl_rl
 
 ---
 
-## 8. 许可证
+## 8. 已验证与未验证（真实状态）
+
+为避免把静态配置误当成已跑通的成品，这里明确列出本项目的实际验证范围：
+
+**已验证（离线）**
+
+- 从[众擎官方模型仓库](https://github.com/engineai-robotics/engineai_robotics_description)实际拉取 T800 Pro 25DOF（URDF + USD/mesh）与 43DOF（URDF），`scripts/verify_config.py` 逐关节比对通过：**25/25 与 43/43 个转动关节的名称和顺序 100% 一致**；每条动作缩放正则均至少匹配一个关节。
+- `python3 -m compileall` 无语法错误；`verify_config.py` 含 16 GB 预算检查通过；29 项单元测试通过（另 1 项需先下载官方 URDF 才执行）。
+- 环境/脚本结构与 Isaac Lab `v2.3.2` 的 `velocity` 任务、`PhysxCfg`、`JointPositionActionCfg`、`hydra` 与 `rsl_rl` 入口源码逐项核对。
+
+**未验证 / 已知限制**
+
+- **未在 Isaac Sim 中启动场景，也未执行过任何强化学习训练、评估或 ONNX/TorchScript 导出实测**；训练能否收敛、步态是否稳定均需你在本地验证。
+- 16 GB 显存参数（1024 环境、地形 6×8、射线 8×5、PhysX 缓冲封顶）是**基于张量与缓冲规模的保守估算，未在 RTX 4090 Laptop 上实测显存峰值**，可能仍 OOM，也可能还有上调空间。
+- PD 增益、奖励权重、站立姿态参考的是 T800 / G1 配置，未经本项目训练收敛调校；官方 USD 的足底碰撞体、摩擦与真机控制接口也需逐项核对。
+- 未做 Sim2Sim 和真机测试；仿真策略不可直接上真机。
+
+---
+
+## 9. 许可证
 
 本项目代码采用 [BSD-3-Clause](LICENSE)。机器人 URDF/USD 与 mesh 版权归众擎机器人所有，请遵守其官方仓库许可；Isaac Lab 相关参考代码版权归 NVIDIA 及 Isaac Lab 贡献者所有。
