@@ -5,7 +5,7 @@
 
 from __future__ import annotations
 
-from isaaclab.utils import configclass
+from isaaclab.utils import configclass, replace
 
 from t800pro_locomotion.assets import vram_profile as vram
 from t800pro_locomotion.assets.t800pro import T800PRO_25DOF_CFG
@@ -18,7 +18,7 @@ class T800ProRoughEnvCfg(T800ProVelocityRoughEnvCfg):
 
     def __post_init__(self):
         super().__post_init__()
-        self.scene.robot = T800PRO_25DOF_CFG.replace(prim_path="{ENV_REGEX_NS}/Robot")
+        self.scene.robot = replace(T800PRO_25DOF_CFG, prim_path="{ENV_REGEX_NS}/Robot")
 
 
 @configclass

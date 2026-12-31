@@ -78,6 +78,10 @@ def check_spec(urdf_check: bool = True) -> int:
         errors.append("vram_profile: PhysX pair/contact buffers exceed the 16 GB budget")
     if any(value > 2**24 for value in vram.PHYSX_GPU_BUFFERS.values()):
         errors.append("vram_profile: PhysX byte buffers exceed the 16 GB budget")
+    if vram.NEWTON_MJWARP_NJMAX > 400 or vram.NEWTON_MJWARP_NCONMAX > 200:
+        errors.append("vram_profile: Newton MJWarp solver buffers exceed the 16 GB budget")
+    if vram.NEWTON_MJWARP_MAX_TRIANGLE_PAIRS > 2_500_000:
+        errors.append("vram_profile: Newton collision pipeline exceeds the 16 GB budget")
 
     # Optional URDF cross-check against official model description.
     if urdf_check:

@@ -19,6 +19,11 @@ The main VRAM consumers in Isaac Lab locomotion training are:
 
 All values below are deliberately conservative defaults for 16 GB. They can
 be scaled up on 24 GB+ GPUs via ``--num_envs`` or by editing this profile.
+
+Isaac Lab 3.1 exposes multiple physics backends. The default backend for this
+project is ``isaacsim_physx`` (matching the official T800 Pro USD physics
+properties); the ``newton_mjwarp`` preset is also provided for the Newton path.
+Both sets of values are estimates, not 16 GB peak-VRAM measurements.
 """
 
 from __future__ import annotations
@@ -49,7 +54,7 @@ POLICY_OBS_DIMS_FLAT = BASE_POLICY_OBS_DIMS
 POLICY_OBS_DIMS_ROUGH = BASE_POLICY_OBS_DIMS + HEIGHT_SCAN_DIMS[0] * HEIGHT_SCAN_DIMS[1]  # = 127
 
 # --- PhysX GPU buffers -----------------------------------------------------
-# Isaac Lab v2.3 defaults (for 4096 envs / 24 GB+) are much larger:
+# Isaac Lab 3.1 defaults (for 4096 envs / 24 GB+) are much larger:
 #   gpu_max_rigid_contact_count            = 2**23
 #   gpu_max_rigid_patch_count              = 5 * 2**15
 #   gpu_found_lost_pairs_capacity          = 2**21
@@ -78,6 +83,15 @@ PHYSX_GPU_PAIR_BUFFERS = (
     "gpu_found_lost_aggregate_pairs_capacity",
     "gpu_total_aggregate_pairs_capacity",
 )
+
+# --- Newton MJWarp buffers (alternative backend, `physics=newton_mjwarp`) --
+# Isaac Lab 3.1 core.velocity RoughPhysicsCfg defaults:
+# njmax=1000, nconmax=300, max_triangle_pairs=2_500_000, num_substeps=2.
+# Conservative 16 GB estimates for 1024 x 25-DOF humanoids, untested.
+NEWTON_MJWARP_NJMAX = 200
+NEWTON_MJWARP_NCONMAX = 100
+NEWTON_MJWARP_MAX_TRIANGLE_PAIRS = 1_000_000
+NEWTON_MJWARP_NUM_SUBSTEPS = 2
 
 # --- RSL-RL PPO network / rollout ------------------------------------------
 ACTOR_HIDDEN_DIMS = [256, 128, 64]

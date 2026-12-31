@@ -41,13 +41,13 @@ def _build_actuators(include_hands: bool = False) -> dict[str, ImplicitActuatorC
     actuators: dict[str, ImplicitActuatorCfg] = {
         "legs": ImplicitActuatorCfg(
             joint_names_expr=[".*_HIP_.*", ".*_KNEE_.*"],
-            effort_limit_sim={
+            joint_effort_limit={
                 ".*_HIP_PITCH_.*": e["Q300H_L"],
                 ".*_KNEE_PITCH_.*": e["Q300H_L"],
                 ".*_HIP_ROLL_.*": e["Q300H"],
                 ".*_HIP_YAW_.*": e["Q200H"],
             },
-            velocity_limit_sim={
+            joint_velocity_limit={
                 ".*_HIP_PITCH_.*": v["Q300H_L"],
                 ".*_KNEE_PITCH_.*": v["Q300H_L"],
                 ".*_HIP_ROLL_.*": v["Q300H"],
@@ -92,8 +92,8 @@ def _build_actuators(include_hands: bool = False) -> dict[str, ImplicitActuatorC
         ),
         "feet": ImplicitActuatorCfg(
             joint_names_expr=[".*_ANKLE_.*"],
-            effort_limit_sim=e["Q50H"],
-            velocity_limit_sim=v["Q50H"],
+            joint_effort_limit=e["Q50H"],
+            joint_velocity_limit=v["Q50H"],
             stiffness=g["ankle"][0],
             damping=g["ankle"][1],
             armature=a["Q50H"],
@@ -103,8 +103,8 @@ def _build_actuators(include_hands: bool = False) -> dict[str, ImplicitActuatorC
         ),
         "torso": ImplicitActuatorCfg(
             joint_names_expr=["J12_TORSO_YAW"],
-            effort_limit_sim=e["Q200H"],
-            velocity_limit_sim=v["Q200H"],
+            joint_effort_limit=e["Q200H"],
+            joint_velocity_limit=v["Q200H"],
             stiffness=g["torso_yaw"][0],
             damping=g["torso_yaw"][1],
             armature=a["Q200H"],
@@ -114,11 +114,11 @@ def _build_actuators(include_hands: bool = False) -> dict[str, ImplicitActuatorC
         ),
         "arms": ImplicitActuatorCfg(
             joint_names_expr=[".*_SHOULDER_.*", ".*_ELBOW_.*"],
-            effort_limit_sim={
+            joint_effort_limit={
                 ".*_ELBOW_YAW_.*": e["Q25H"],
                 ".*": e["Q50H"],
             },
-            velocity_limit_sim={
+            joint_velocity_limit={
                 ".*_ELBOW_YAW_.*": v["Q25H"],
                 ".*": v["Q50H"],
             },
@@ -146,8 +146,8 @@ def _build_actuators(include_hands: bool = False) -> dict[str, ImplicitActuatorC
         ),
         "head": ImplicitActuatorCfg(
             joint_names_expr=["J41_HEAD_PITCH", "J42_HEAD_YAW"],
-            effort_limit_sim=e["Q25H"],
-            velocity_limit_sim=v["Q25H"],
+            joint_effort_limit=e["Q25H"],
+            joint_velocity_limit=v["Q25H"],
             stiffness=g["head"][0],
             damping=g["head"][1],
             armature=a["Q25H"],
@@ -162,8 +162,8 @@ def _build_actuators(include_hands: bool = False) -> dict[str, ImplicitActuatorC
         # keep them compliant without adding unstable high-frequency dynamics.
         actuators["hands"] = ImplicitActuatorCfg(
             joint_names_expr=[".*WRIST_.*", ".*THUMB_.*", ".*INDEX_.*", ".*MIDDLE_.*"],
-            effort_limit_sim=e["Q25H"],
-            velocity_limit_sim=v["Q25H"],
+            joint_effort_limit=e["Q25H"],
+            joint_velocity_limit=v["Q25H"],
             stiffness=g["hand"][0],
             damping=g["hand"][1],
             armature=a["Q25H"],

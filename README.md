@@ -1,6 +1,6 @@
 # T800 Pro Locomotion — Isaac Lab 强化学习训练项目
 
-本项目基于 [NVIDIA Isaac Lab](https://github.com/isaac-sim/IsaacLab)（`v2.3.2` 的 API）搭建 **众擎（ENGINEAI）T800 Pro** 的速度跟踪 locomotion 训练配置，包含平地/崎岖地形环境、RSL-RL PPO 参数、资产拉取、评估/导出脚本，以及把导出策略放到 MuJoCo 中复查的 Sim2Sim 验证代码。
+本项目基于 [NVIDIA Isaac Lab](https://github.com/isaac-sim/IsaacLab)（`v3.1.0` 的 API）搭建 **众擎（ENGINEAI）T800 Pro** 的速度跟踪 locomotion 训练配置，包含平地/崎岖地形环境、多物理后端预设、RSL-RL PPO 参数、资产拉取、评估/导出脚本，以及把导出策略放到 MuJoCo 中复查的 Sim2Sim 验证代码。
 
 关节名称与顺序、关节限位取自众擎官方 URDF 并已离线比对；PD 增益、奖励权重和站立姿态参考 `engineai_rl_lab` 的 **T800** 配置，属于起步参考值，并非 T800 Pro 官方实测调校参数。**本项目尚未在 Isaac Sim / GPU 上实际运行训练或做过 Sim2Sim、真机验证**，16 GB 显存预设也是按缓冲与张量规模做的保守估算（详见第 9 节真实状态）。
 
@@ -12,7 +12,7 @@
 
 | 资源 | 用途 |
 | --- | --- |
-| [NVIDIA Isaac Lab](https://github.com/isaac-sim/IsaacLab)（BSD-3-Clause） | `manager_based/locomotion/velocity` 任务框架、RSL-RL 训练与导出流程 |
+| [NVIDIA Isaac Lab](https://github.com/isaac-sim/IsaacLab)（BSD-3-Clause） | `core/velocity` 任务框架、多物理后端预设、统一 RSL-RL 训练与导出入口 |
 | [ENGINEAI 机器人描述仓库](https://github.com/engineai-robotics/engineai_robotics_description) | T800 Pro 官方 URDF / USD / mesh（`t800pro/t800pro_25dof`、`t800pro/t800pro_43dof`） |
 | [ENGINEAI RL Lab](https://github.com/engineai-robotics/engineai_rl_lab) | T800 关节电机参数、PD 增益、奖励权重与站立姿态参考 |
 | [众擎 T800 官方规格文档](https://www.engineai.com.cn/open/docs/t800/05/02?entry=docs) | T800 自由度、速度、扭矩等公开硬件包络（T800 Pro 的具体数值以官方 URDF 与实机铭牌为准） |
@@ -45,16 +45,16 @@ t800pro-locomotion/
 │   ├── urdf_to_mjcf.py                 # 25DOF 官方 URDF -> MuJoCo MJCF（纯标准库）
 │   ├── sim2sim_mujoco.py               # 在 MuJoCo 中验证导出的策略
 │   ├── verify_config.py                # 不依赖 Isaac Sim 的静态配置校验
-│   ├── cli_args.py                     # RSL-RL CLI 参数
-│   ├── train.py                        # RSL-RL PPO 训练入口
-│   └── play.py                         # 策略评估 + policy.pt / policy.onnx 导出
+│   ├── cli_args.py                     # 3.1 统一 CLI 参数适配（任务回调/checkpoint/旧参数兼容）
+│   ├── train.py                        # 3.1 统一训练入口的薄封装
+│   └── play.py                         # 3.1 统一评估入口的薄封装（自动导出 policy.pt / policy.onnx）
 ├── source/t800pro_locomotion/
 │   ├── config/extension.toml           # Isaac Lab 扩展描述
 │   ├── setup.py
 │   └── t800pro_locomotion/
 │       ├── assets/
 │       │   ├── joint_spec.py           # 纯 Python 关节/镜像/动作缩放/PD 常量
-│       │   ├── vram_profile.py         # 16 GB 显存资源预设（环境数/PhysX/地形/PPO）
+│       │   ├── vram_profile.py         # 16 GB 显存预设（环境数/PhysX/Newton/地形/PPO）
 │       │   └── t800pro.py              # ArticulationCfg（25DOF / 43DOF）
 │       ├── deploy/
 │       │   ├── config.py               # Sim2Sim 观测/动作/PD 契约（与 joint_spec 同源）
@@ -70,8 +70,8 @@ t800pro-locomotion/
 │               └── agents/rsl_rl_ppo_cfg.py
 ├── tests/
 │   ├── test_joint_spec.py              # 关节规范与 16 GB 预设单元测试
-│   └── test_sim2sim_contract.py        # Sim2Sim 契约与 URDF->MJCF 转换测试
-```
+│   ├── test_sim2sim_contract.py        # Sim2Sim 契约与 URDF->MJCF 转换测试
+│   └── test_isaaclab31_api.py          # 3.1 API 对齐与 CLI 兼容测试
 ```
 
 > 官方资产不入库，通过 `scripts/fetch_assets.py` 下载至 `assets/t800pro/`（已写入 `.gitignore`）。25DOF 含官方 USD 与 mesh 约 350 MB，需要联网和足够磁盘空间。
@@ -80,28 +80,26 @@ t800pro-locomotion/
 
 ## 3. 环境安装
 
-要求：按 Isaac Lab v2.3.2 的官方安装条件准备 Ubuntu / Python / CUDA 环境，并安装 Isaac Sim、`rsl-rl-lib`。**默认配置按 RTX 4090 Laptop（16 GB 显存）做了保守收敛**，但该显存设置未在实际硬件上实测，首次运行可能需要按第 4 节的 OOM 建议下调 `--num_envs`；24 GB 及以上显卡可提高并行环境数。
+要求：按 Isaac Lab v3.1.0 的官方安装条件准备环境——**Python 3.12、Isaac Sim 6.3、PyTorch 2.11 + CUDA 13.0、NVIDIA Warp 1.20.1、Newton 1.9.0**，且仅支持 `uv` 安装（`isaaclab.sh` 已移除）。**默认配置按 RTX 4090 Laptop（16 GB 显存）做了保守收敛**，但该显存设置未在实际硬件上实测，首次运行可能需要按第 4 节的 OOM 建议下调 `--num_envs`；24 GB 及以上显卡可提高并行环境数。
 
 ```bash
-# 1) 安装 Isaac Lab v2.3.2（详见官方安装指南）
-git clone https://github.com/isaac-sim/IsaacLab.git
+# 1) 安装 Isaac Lab v3.1.0（详见官方安装指南）
+git clone --branch v3.1.0 --depth 1 https://github.com/isaac-sim/IsaacLab.git
 cd IsaacLab
-git checkout v2.3.2
-./isaaclab.sh --install        # 按官方脚本安装 Isaac Sim 及依赖（含 rsl-rl-lib，详见官方安装指南）
+uv sync --extra isaacsim       # 完整后端（含 PhysX/Isaac Sim 6.3）；仅用 Newton 可只跑 uv sync
 cd ..
 
-# 2) 克隆本项目并安装为 Isaac Lab 扩展
+# 2) 克隆本项目并安装到 Isaac Lab 的 uv 环境
 git clone https://github.com/flichote/T800pro_locomotion.git
 cd T800pro_locomotion
-# 激活 Isaac Lab 环境后（例如 conda activate env_isaaclab）：
-pip install -e source/t800pro_locomotion
+uv pip install --python /path/to/IsaacLab/.venv/bin/python -e source/t800pro_locomotion
 
 # 3) 下载众擎官方 T800 Pro 模型资产
 python scripts/fetch_assets.py --variant 25dof      # 含官方 USD，推荐
 # 如需完整 43DOF（仅 URDF）：
 python scripts/fetch_assets.py --variant 43dof --ref master
 export ISAACLAB_PATH=/path/to/IsaacLab
-python scripts/convert_urdf_to_usd.py --variant 43dof --headless
+python scripts/convert_urdf_to_usd.py --variant 43dof
 
 # 4) 静态自检（无需启动 Isaac Sim）
 python scripts/verify_config.py
@@ -112,30 +110,37 @@ pytest -q
 
 ## 4. 训练与评估
 
+下列命令需在 Isaac Lab 3.1 的 Python 环境中运行（例如先 `source /path/to/IsaacLab/.venv/bin/activate`，或用 `uv run --directory /path/to/IsaacLab --extra isaacsim python <本项目>/scripts/train.py ...`）：
+
 ```bash
 # 查看已注册任务
-python <IsaacLab>/scripts/environments/list_envs.py | grep T800Pro
+uv run --directory /path/to/IsaacLab --extra isaacsim isaaclab list_envs | grep T800Pro
 
-# 平地速度跟踪训练（16 GB 默认：1024 个并行环境，务必使用 --headless 省显存）
+# 平地速度跟踪训练（16 GB 默认：1024 个并行环境；3.1 默认无可视化即 headless）
 python scripts/train.py \
-  --task Isaac-Velocity-Flat-T800Pro-v0 \
-  --headless --max_iterations 3000
+  --task Isaac-Velocity-Flat-T800Pro \
+  --max_iterations 3000
 
 # 崎岖地形 + 地形课程训练（课程从平地 checkpoint 续训效果更好）
 python scripts/train.py \
-  --task Isaac-Velocity-Rough-T800Pro-v0 \
-  --headless \
-  --resume --load_run <flat_run_dir> --checkpoint model_3000.pt
+  --task Isaac-Velocity-Rough-T800Pro \
+  --checkpoint <flat_run_dir>/model_3000.pt
 
-# 评估并导出策略（policy.pt 与 policy.onnx 位于日志目录的 exported/，默认 16 个环境）
+# 切换到 Newton MJWarp 物理后端（实验路径，尚未在本机器人上验证）
+python scripts/train.py \
+  --task Isaac-Velocity-Flat-T800Pro \
+  physics=newton_mjwarp
+
+# 评估并导出策略（自动输出 policy.pt 与 policy.onnx 到 <run_dir>/exported/，默认 16 个环境）
 python scripts/play.py \
-  --task Isaac-Velocity-Flat-T800Pro-Play-v0 \
-  --headless \
-  --load_run <run_dir> --checkpoint model_3000.pt
+  --task Isaac-Velocity-Flat-T800Pro-Play \
+  --checkpoint <run_dir>/model_3000.pt
 
-# 可视化回放 / 录制视频（去掉 --headless，可用 --num_envs 1 进一步省显存）
-python scripts/play.py --task Isaac-Velocity-Flat-T800Pro-Play-v0 --num_envs 1 --video
+# 可视化回放 / 录制视频（3.1 用 --viz newton 打开视口；--num_envs 1 更省显存）
+python scripts/play.py --task Isaac-Velocity-Flat-T800Pro-Play --num_envs 1 --viz newton --video
 ```
+
+`scripts/train.py` / `scripts/play.py` 是 Isaac Lab 3.1 统一入口 `run_train_cli` / `run_play_cli` 的薄封装，会自动注入 `--external_callback t800pro_locomotion.register_tasks` 完成 Gym 任务注册，并兼容旧参数 `--headless`、`--resume`、`--load_run`、`--real_time`。
 
 日志与模型保存在 `logs/rsl_rl/t800pro_flat/<timestamp>/`；可用 TensorBoard 查看曲线：
 
@@ -154,12 +159,15 @@ tensorboard --logdir logs/rsl_rl
 | 崎岖地形子块 | 10×20 = 200 | **6×8 = 48** | 保留 6 级课程，地形网格显存约降 76% |
 | 高度扫描射线 | 0.1 m → 16×10 = 160 | **0.2 m → 8×5 = 40** | 射线缓冲和观测维度同步降 75% |
 | PhysX GPU 缓冲 | 默认最大 `2**25` 聚合对 | **逐项封顶 ≤ `2**21`** | 避免 PhysX 预申请数 GB 锁页/GPU 内存 |
+| Newton MJWarp 缓冲 | `njmax=1000, nconmax=300, max_triangle_pairs=2.5M` | **`njmax=200, nconmax=100, max_triangle_pairs=1M`** | `physics=newton_mjwarp` 时生效；同为保守估算 |
 | PPO 网络隐层 | `[512, 256, 128]` | **`[256, 128, 64]`** | rollout 24 步 × 1024 环境，训练更轻量 |
 | 策略观测维度 | 87（平地）/ 247（崎岖） | **87（平地）/ 127（崎岖）** | 崎岖地形含 40 维高度扫描 |
 
+**物理后端选择**：默认 `isaacsim_physx`（对齐官方 USD 的 PhysX 属性与上述缓冲预设）；传 `physics=newton_mjwarp` 可切到 Newton MJWarp 后端。注意 Isaac Lab 3.1 已弃用 Isaac Sim/Kit 执行路径，并计划于 3.2 移除，长期应迁移至 Newton 后端，但该路径尚未在本机器人上实测。
+
 显存调整建议：
 
-- **首次运行报 OOM**：依次尝试 `--num_envs 768`、`512`，并保持 `--headless`；笔记本上建议关闭浏览器/其他 GPU 程序。
+- **首次运行报 OOM**：依次尝试 `--num_envs 768`、`512`；不要加 `--viz`；笔记本上建议关闭浏览器/其他 GPU 程序。
 - **训练稳定后想提速**：显存允许时试 `--num_envs 2048`；若 PhysX 报 `buffer overflow`，说明 `PHYSX_GPU_BUFFERS` 偏小，可按比例调大 `gpu_max_rigid_patch_count` / `gpu_found_lost_aggregate_pairs_capacity`。
 - **24 GB 及以上显卡**：把 `vram_profile.py` 中 `NUM_ENVS_TRAIN` 改回 4096、`HEIGHT_SCANNER_RESOLUTION` 改回 0.1、`ACTOR_HIDDEN_DIMS` 改回 `[512, 256, 128]` 即可恢复大规模训练。
 
@@ -169,10 +177,10 @@ tensorboard --logdir logs/rsl_rl
 
 | Task ID | 场景 | 用途 |
 | --- | --- | --- |
-| `Isaac-Velocity-Flat-T800Pro-v0` | 平面 | 平地训练 |
-| `Isaac-Velocity-Flat-T800Pro-Play-v0` | 平面 | 固定命令评估 / 导出 |
-| `Isaac-Velocity-Rough-T800Pro-v0` | 程序化崎岖地形 + 课程 | 鲁棒性训练 |
-| `Isaac-Velocity-Rough-T800Pro-Play-v0` | 崎岖地形 | 评估 / 导出 |
+| `Isaac-Velocity-Flat-T800Pro` | 平面 | 平地训练 |
+| `Isaac-Velocity-Flat-T800Pro-Play` | 平面 | 固定命令评估 / 导出 |
+| `Isaac-Velocity-Rough-T800Pro` | 程序化崎岖地形 + 课程 | 鲁棒性训练 |
+| `Isaac-Velocity-Rough-T800Pro-Play` | 崎岖地形 | 评估 / 导出 |
 
 ---
 
@@ -254,7 +262,8 @@ python scripts/sim2sim_mujoco.py --policy <policy.pt> --steps 500
 - **`T800 Pro USD asset not found`**：先执行 `python scripts/fetch_assets.py --variant 25dof`。
 - **`USD` 关节名与 URDF 不一致**：运行 Isaac Lab 内的关节列表检查（`import_packages` 后打印 `robot.joint_names`），并在 `joint_spec.py` 中同步名称。
 - **训练初期立刻跌倒**：确认 `init_state.pos=(0,0,1.02)` 与站立姿态合理；可适当降低初始命令范围或增大 `feet_air_time` 权重。
-- **显存不足**：默认已按 16 GB 调优；仍 OOM 时将 `--num_envs` 降到 768 或 512，并确认使用 `--headless`。详见第 4 节的显存调优表。
+- **显存不足**：默认已按 16 GB 调优；仍 OOM 时将 `--num_envs` 降到 768 或 512，且不要开启 `--viz`。详见第 4 节的显存调优表。
+- **`--headless` / `--load_run` 报错**：Isaac Lab 3.1 已移除这两个参数；本项目脚本会自动兼容转换，但推荐直接使用 3.1 写法（不传 viz 即 headless，统一用 `--checkpoint <path|latest>`）。
 - **MuJoCo 提示 `inertia must have positive eigenvalues`**：确保使用本项目的 `urdf_to_mjcf.py`（已按 MuJoCo 的 `ixx iyy izz ixy ixz iyz` 顺序转换 URDF 惯性张量）。
 
 ---
@@ -267,12 +276,13 @@ python scripts/sim2sim_mujoco.py --policy <policy.pt> --steps 500
 
 - 从[众擎官方模型仓库](https://github.com/engineai-robotics/engineai_robotics_description)实际拉取 T800 Pro 25DOF（URDF + USD/mesh）与 43DOF（URDF），`scripts/verify_config.py` 逐关节比对通过：**25/25 与 43/43 个转动关节的名称和顺序 100% 一致**；每条动作缩放正则均至少匹配一个关节。
 - `scripts/urdf_to_mjcf.py` 用官方 25DOF URDF 生成的 MJCF 已通过 **MuJoCo 4.2.0** 实测加载与步进：46 个连杆、25 个铰链、25 个执行器、总质量 85.23 kg；`scripts/sim2sim_mujoco.py` 用恒定零输出的 ONNX 测试策略跑通了完整链路（87→25 维、50 Hz、CSV 遥测与跌倒检测）。
-- `python3 -m compileall` 无语法错误；`verify_config.py` 含 16 GB 预算检查通过；单元测试（关节规范、16 GB 预设、Sim2Sim 契约、URDF→MJCF 转换）全部通过。
-- 环境/脚本结构与 Isaac Lab `v2.3.2` 的 `velocity` 任务、`PhysxCfg`、`JointPositionActionCfg`、`hydra` 与 `rsl_rl` 入口源码逐项核对。
+- `python3 -m compileall` 无语法错误；`verify_config.py` 含 16 GB 预算检查通过；单元测试（关节规范、16 GB 预设、Sim2Sim 契约、URDF→MJCF 转换、3.1 API 与 CLI 兼容）全部通过。
+- 环境/脚本结构与 Isaac Lab `v3.1.0` 源码逐项核对：`core/velocity/velocity_env_cfg.py` 的 `PresetCfg` 多物理后端、`isaaclab_isaacsim.physics.PhysxCfg` 与 `isaaclab_newton.physics.NewtonCfg`、`UniformNoiseCfg`、`ActuatorBaseCfg.joint_effort_limit` / `joint_velocity_limit`、`RslRlMLPModelCfg`、`entrypoints.run_train_cli` / `run_play_cli`。
 
 **未验证 / 已知限制**
 
-- **未在 Isaac Sim 中启动场景，也未执行过任何强化学习训练、评估或真实策略导出**；训练能否收敛、步态是否稳定均需你在本地验证。
+- **未在 Isaac Sim 6.3 中启动场景，也未执行过任何强化学习训练、评估或真实策略导出**；训练能否收敛、步态是否稳定均需你在本地验证。
+- 3.1 的 `isaacsim_physx` 与 `newton_mjwarp` 两种后端均未在 T800 Pro USD 上实测；3.1 已弃用 Kit/Isaac Sim 执行路径（3.2 移除），切换到 Newton 时须重新核对官方 USD 的碰撞与摩擦行为。
 - **尚未用真实训练出的策略跑过 MuJoCo Sim2Sim**（上面的链路验证用的是零输出测试策略）；且 MJCF 与 USD 在足底碰撞、摩擦和求解器上存在差异，Sim2Sim 结果需要现场比对。
 - 16 GB 显存参数（1024 环境、地形 6×8、射线 8×5、PhysX 缓冲封顶）是**基于张量与缓冲规模的保守估算，未在 RTX 4090 Laptop 上实测显存峰值**，可能仍 OOM，也可能还有上调空间。
 - PD 增益、奖励权重、站立姿态参考的是 T800 / G1 配置，未经本项目训练收敛调校；官方 USD 与真机控制接口也需逐项核对。

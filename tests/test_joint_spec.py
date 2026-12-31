@@ -62,6 +62,9 @@ def test_vram_profile_fits_16gb_budget():
     assert vram.POLICY_OBS_DIMS_ROUGH == 87 + vram.HEIGHT_SCAN_DIMS[0] * vram.HEIGHT_SCAN_DIMS[1]
     assert all(vram.PHYSX_GPU_BUFFERS[key] <= 2**21 for key in vram.PHYSX_GPU_PAIR_BUFFERS)
     assert all(value <= 2**24 for value in vram.PHYSX_GPU_BUFFERS.values())
+    assert vram.NEWTON_MJWARP_NJMAX <= 400
+    assert vram.NEWTON_MJWARP_NCONMAX <= 200
+    assert vram.NEWTON_MJWARP_MAX_TRIANGLE_PAIRS <= 2_500_000
     assert max(vram.ACTOR_HIDDEN_DIMS) <= 256
     assert max(vram.CRITIC_HIDDEN_DIMS) <= 256
 

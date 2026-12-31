@@ -3,8 +3,8 @@
 #
 # SPDX-License-Identifier: BSD-3-Clause
 #
-# Structure adapted from NVIDIA Isaac Lab's
-# ``isaaclab_tasks/manager_based/locomotion/velocity/velocity_env_cfg.py`` (BSD-3-Clause).
+# Structure adapted from NVIDIA Isaac Lab v3.1.0's
+# ``isaaclab_tasks/core/velocity/velocity_env_cfg.py`` (BSD-3-Clause).
 
 """Base velocity-tracking locomotion environment for the ENGINEAI T800 Pro."""
 
@@ -12,6 +12,13 @@ from __future__ import annotations
 
 import math
 from dataclasses import MISSING
+
+from isaaclab_isaacsim.physics import PhysxCfg
+from isaaclab_newton.physics import (
+    MJWarpSolverCfg,
+    NewtonCfg,
+    NewtonCollisionPipelineCfg,
+)
 
 import isaaclab.sim as sim_utils
 from isaaclab.assets import ArticulationCfg, AssetBaseCfg
@@ -25,11 +32,13 @@ from isaaclab.managers import SceneEntityCfg
 from isaaclab.managers import TerminationTermCfg as DoneTerm
 from isaaclab.scene import InteractiveSceneCfg
 from isaaclab.sensors import ContactSensorCfg, RayCasterCfg, patterns
+from isaaclab.sim import SimulationCfg
 from isaaclab.terrains import TerrainImporterCfg
-from isaaclab.utils import configclass
+from isaaclab.utils import configclass, replace
 from isaaclab.utils.assets import ISAACLAB_NUCLEUS_DIR
-from isaaclab.utils.noise import AdditiveUniformNoiseCfg as Unoise
+from isaaclab.utils.noise import UniformNoiseCfg as Unoise
 from isaaclab.terrains.config.rough import ROUGH_TERRAINS_CFG  # isort: skip
+from isaaclab_tasks.utils import PresetCfg
 
 from t800pro_locomotion.assets import vram_profile as vram
 from t800pro_locomotion.assets.joint_spec import (
@@ -49,13 +58,44 @@ FOOT_CONTACT_NAMES = ["LINK_FOOT_.*"]
 
 
 @configclass
+class T800ProPhysicsCfg(PresetCfg):
+    """Isaac Lab 3.1 physics backend presets, sized for 16 GB VRAM.
+
+    ``isaacsim_physx`` is the default because the official T800 Pro USD authors
+    PhysX collision/material properties. ``newton_mjwarp`` is exposed for the
+    Newton backend (``physics=newton_mjwarp``) and is not yet validated on this
+    robot. Both presets receive the 16 GB conservative buffers in
+    ``T800ProVelocityRoughEnvCfg.__post_init__``.
+    """
+
+    isaacsim_physx = PhysxCfg()
+    newton_mjwarp = NewtonCfg(
+        solver_cfg=MJWarpSolverCfg(
+            njmax=vram.NEWTON_MJWARP_NJMAX,
+            nconmax=vram.NEWTON_MJWARP_NCONMAX,
+            cone="pyramidal",
+            impratio=1.0,
+            integrator="implicitfast",
+            use_mujoco_contacts=False,
+        ),
+        collision_cfg=NewtonCollisionPipelineCfg(
+            max_triangle_pairs=vram.NEWTON_MJWARP_MAX_TRIANGLE_PAIRS
+        ),
+        num_substeps=vram.NEWTON_MJWARP_NUM_SUBSTEPS,
+        debug_mode=False,
+    )
+    default = isaacsim_physx
+
+
+@configclass
 class T800ProSceneCfg(InteractiveSceneCfg):
     """Scene with rough terrains, a T800 Pro articulation and contact sensors."""
 
     terrain = TerrainImporterCfg(
         prim_path="/World/ground",
         terrain_type="generator",
-        terrain_generator=ROUGH_TERRAINS_CFG.replace(
+        terrain_generator=replace(
+            ROUGH_TERRAINS_CFG,
             num_rows=vram.TERRAIN_NUM_ROWS,
             num_cols=vram.TERRAIN_NUM_COLS,
         ),
@@ -82,6 +122,7 @@ class T800ProSceneCfg(InteractiveSceneCfg):
 
     height_scanner = RayCasterCfg(
         prim_path="{ENV_REGEX_NS}/Robot/" + T800PRO_BASE_BODY,
+        update_period=0.02,
         offset=RayCasterCfg.OffsetCfg(pos=(0.0, 0.0, 20.0)),
         ray_alignment="yaw",
         pattern_cfg=patterns.GridPatternCfg(
@@ -90,10 +131,14 @@ class T800ProSceneCfg(InteractiveSceneCfg):
         ),
         debug_vis=False,
         mesh_prim_paths=["/World/ground"],
+        global_world_only=True,
     )
 
     contact_forces = ContactSensorCfg(
-        prim_path="{ENV_REGEX_NS}/Robot/.*", history_length=3, track_air_time=True
+        prim_path="{ENV_REGEX_NS}/Robot/.*",
+        history_length=3,
+        track_air_time=True,
+        update_period=0.005,
     )
 
     sky_light = AssetBaseCfg(
@@ -378,6 +423,7 @@ class CurriculumCfg:
 class T800ProVelocityRoughEnvCfg(ManagerBasedRLEnvCfg):
     """Base rough-terrain velocity locomotion environment for the T800 Pro."""
 
+    sim: SimulationCfg = SimulationCfg(dt=0.005, render_interval=4, physics=T800ProPhysicsCfg())
     scene: T800ProSceneCfg = T800ProSceneCfg(num_envs=vram.NUM_ENVS_TRAIN, env_spacing=2.5)
     observations: ObservationsCfg = ObservationsCfg()
     actions: ActionsCfg = ActionsCfg()
@@ -395,7 +441,7 @@ class T800ProVelocityRoughEnvCfg(ManagerBasedRLEnvCfg):
         self.sim.physics_material = self.scene.terrain.physics_material
         # Cap PhysX GPU/pinned-host buffers for 16 GB VRAM (see vram_profile).
         for field, value in vram.PHYSX_GPU_BUFFERS.items():
-            setattr(self.sim.physx, field, value)
+            setattr(self.sim.physics.isaacsim_physx, field, value)
 
         if self.scene.height_scanner is not None:
             self.scene.height_scanner.update_period = self.decimation * self.sim.dt
