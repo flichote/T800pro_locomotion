@@ -140,7 +140,7 @@ python scripts/play.py \
 python scripts/play.py --task Isaac-Velocity-Flat-T800Pro-Play --num_envs 1 --viz newton --video
 ```
 
-`scripts/train.py` / `scripts/play.py` 是 Isaac Lab 3.1 统一入口 `run_train_cli` / `run_play_cli` 的薄封装，会自动注入 `--external_callback t800pro_locomotion.register_tasks` 完成 Gym 任务注册，并兼容旧参数 `--headless`、`--resume`、`--load_run`、`--real_time`。
+`scripts/train.py` / `scripts/play.py` 是 Isaac Lab 3.1 统一入口 `run_train_cli` / `run_play_cli` 的薄封装，会自动注入 `--rl_library rsl_rl`（3.1 的 CLI 要求显式给出该参数）与 `--external_callback t800pro_locomotion.register_tasks` 完成 Gym 任务注册，并兼容旧参数 `--headless`、`--resume`、`--load_run`、`--real_time`。若要用其他后端，显式传入 `--rl_library skrl` 等即可覆盖默认值。
 
 日志与模型保存在 `logs/rsl_rl/t800pro_flat/<timestamp>/`；可用 TensorBoard 查看曲线：
 

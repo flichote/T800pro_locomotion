@@ -73,6 +73,24 @@ def test_cli_callback_and_default_task_injection():
     assert "my_pkg.hook" in custom
 
 
+def test_cli_defaults_to_rsl_rl_backend():
+    train = cli_args.normalize_train_args(["--task", "Isaac-Velocity-Flat-T800Pro", "--max_iterations", "3000"])
+    assert train.count("--rl_library") == 1
+    assert train[train.index("--rl_library") + 1] == "rsl_rl"
+
+    play = cli_args.normalize_play_args(["--task", "Isaac-Velocity-Flat-T800Pro-Play"])
+    assert play.count("--rl_library") == 1
+    assert play[play.index("--rl_library") + 1] == "rsl_rl"
+
+    # Explicit backend selection must not be duplicated or overridden.
+    explicit = cli_args.normalize_train_args(["--rl_library", "skrl"])
+    assert explicit.count("--rl_library") == 1
+    assert explicit[explicit.index("--rl_library") + 1] == "skrl"
+    explicit_eq = cli_args.normalize_play_args(["--rl_library=rl_games"])
+    assert sum(t == "--rl_library" or t.startswith("--rl_library=") for t in explicit_eq) == 1
+    assert "--rl_library=rl_games" in explicit_eq
+
+
 def test_cli_legacy_flags_are_normalized():
     train = cli_args.normalize_train_args(
         ["--num_envs", "1024", "--headless", "--resume", "--load_run", "2026-01-01_00-00-00", "--checkpoint", "model_500.pt"]

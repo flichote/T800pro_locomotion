@@ -18,6 +18,7 @@ EXTERNAL_CALLBACK = "t800pro_locomotion.register_tasks"
 
 DEFAULT_TRAIN_TASK = "Isaac-Velocity-Flat-T800Pro"
 DEFAULT_PLAY_TASK = "Isaac-Velocity-Flat-T800Pro-Play"
+DEFAULT_RL_LIBRARY = "rsl_rl"
 
 
 def ensure_task(argv: list[str], default: str) -> list[str]:
@@ -25,6 +26,19 @@ def ensure_task(argv: list[str], default: str) -> list[str]:
     if any(token == "--task" or token.startswith("--task=") for token in argv):
         return list(argv)
     return ["--task", default, *argv]
+
+
+def ensure_rl_library(argv: list[str], default: str = DEFAULT_RL_LIBRARY) -> list[str]:
+    """Insert ``--rl_library`` when the caller did not select a backend.
+
+    Isaac Lab 3.1's ``run_train_cli`` / ``run_play_cli`` require ``--rl_library``
+    explicitly, even when the task registers a ``default_agent``. This wrapper
+    defaults to ``rsl_rl`` so project commands stay short, while an explicit
+    ``--rl_library <backend>`` is respected.
+    """
+    if any(token == "--rl_library" or token.startswith("--rl_library=") for token in argv):
+        return list(argv)
+    return ["--rl_library", default, *argv]
 
 
 def inject_external_callback(argv: list[str]) -> list[str]:
@@ -72,7 +86,7 @@ def normalize_train_args(argv: list[str]) -> list[str]:
     elif has_resume:
         args += ["--checkpoint", "latest"]
 
-    return inject_external_callback(args)
+    return ensure_rl_library(inject_external_callback(args))
 
 
 def normalize_play_args(argv: list[str]) -> list[str]:
@@ -90,4 +104,4 @@ def normalize_play_args(argv: list[str]) -> list[str]:
     elif checkpoint is not None:
         args += ["--checkpoint", checkpoint]
 
-    return inject_external_callback(args)
+    return ensure_rl_library(inject_external_callback(args))
